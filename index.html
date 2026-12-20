@@ -1,0 +1,432 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>نظام الحضور الذكي للطلبة</title>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <style>
+    :root {
+      --bg: #0f172a;
+      --card: #1e293b;
+      --text: #f8fafc;
+      --muted: #94a3b8;
+      --accent: #10b981;
+      --danger: #ef4444;
+      --border: #334155;
+    }
+    * { box-sizing: border-box; font-family: system-ui, -apple-system, sans-serif; }
+    body { margin: 0; background: var(--bg); color: var(--text); padding: 20px; }
+    .container { max-width: 720px; margin: 0 auto; }
+    .card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 18px;
+      margin-bottom: 16px;
+    }
+    h1, h2, h3 { margin-top: 0; }
+    label { display: block; margin: 10px 0 6px; color: var(--muted); font-size: 14px; }
+    input, select, button {
+      width: 100%;
+      padding: 11px 12px;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+      background: #0f172a;
+      color: var(--text);
+      font-size: 15px;
+    }
+    button {
+      background: var(--accent);
+      color: #052e16;
+      font-weight: 700;
+      border: none;
+      cursor: pointer;
+      margin-top: 12px;
+    }
+    button.secondary { background: #334155; color: var(--text); }
+    button.danger { background: var(--danger); color: #fff; }
+    .row { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+    .tabs { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 14px; }
+    .tabs button { margin-top: 0; }
+    .tabs button.active { background: var(--accent); color: #052e16; }
+    .tabs button:not(.active) { background: #334155; color: var(--text); }
+    .msg {
+      padding: 12px;
+      border-radius: 10px;
+      margin-top: 12px;
+      font-size: 14px;
+      white-space: pre-wrap;
+      border: 1px solid var(--border);
+      background: #0b1220;
+    }
+    .hidden { display: none; }
+    table { width: 100%; border-collapse: collapse; margin-top: 10px; font-size: 14px; }
+    th, td { border-bottom: 1px solid var(--border); padding: 8px; text-align: right; }
+    .badge { display: inline-block; padding: 4px 10px; border-radius: 999px; background: #064e3b; color: #6ee7b7; font-size: 12px; }
+    .hint { font-size: 12px; color: var(--muted); margin-top: 6px; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <div class="card">
+      <h1>نظام الحضور الذكي للطلبة</h1>
+      <div id="authStatus" class="msg">غير مسجل دخول</div>
+    </div>
+
+    <!-- شاشة تسجيل الدخول وإنشاء الحساب -->
+    <div id="authCard" class="card">
+      <div class="tabs">
+        <button id="tabLogin" class="active" type="button">تسجيل الدخول</button>
+        <button id="tabSignup" type="button">حساب طالب جديد</button>
+      </div>
+
+      <!-- نموذج الدخول -->
+      <div id="loginForm">
+        <label>البريد الإلكتروني الجامعي</label>
+        <input id="loginEmail" type="email" placeholder="example@ntu.edu.iq" />
+        <label>كلمة المرور</label>
+        <input id="loginPassword" type="password" placeholder="••••••••" />
+        <button id="loginBtn" type="button">دخول</button>
+      </div>
+
+      <!-- نموذج إنشاء حساب جديد -->
+      <div id="signupForm" class="hidden">
+        <label>الاسم الكامل (الثلاثي)</label>
+        <input id="signupName" type="text" placeholder="علي محمد زكي" />
+        <label>البريد الإلكتروني الجامعي</label>
+        <input id="signupEmail" type="email" placeholder="example@ntu.edu.iq" />
+        <div class="hint">مسموح فقط بالبريد المنتهي بـ <b>@ntu.edu.iq</b></div>
+        <label>كلمة المرور (6 أحرف على الأقل)</label>
+        <input id="signupPassword" type="password" placeholder="••••••••" />
+        <button id="signupBtn" type="button">إنشاء الحساب</button>
+      </div>
+    </div>
+
+    <!-- لوحة النظام بعد الدخول -->
+    <div id="appCard" class="hidden">
+      <div class="card">
+        <div style="display:flex; justify-content:space-between; align-items:center; gap:10px;">
+          <div>
+            <span id="roleBadge" class="badge"></span>
+            <h2 id="userName" style="margin:6px 0 0;"></h2>
+          </div>
+          <button id="logoutBtn" class="secondary" style="width:auto; margin:0;" type="button">خروج</button>
+        </div>
+      </div>
+
+      <!-- قسم الطالب -->
+      <div id="studentSection" class="card hidden">
+        <h2>تسجيل الحضور (QR + GPS)</h2>
+        <label>معرّف الجلسة (Session ID)</label>
+        <input id="sessionIdInput" type="text" placeholder="uuid..." />
+        <label>رمز QR (QR Token)</label>
+        <input id="qrTokenInput" type="text" placeholder="أدخل الرمز أو امسحه" />
+        <button id="markBtn" type="button">جلب الموقع وتسجيل الحضور</button>
+        <div id="studentMsg" class="msg hidden"></div>
+      </div>
+
+      <!-- قسم الدكتور -->
+      <div id="doctorSection" class="card hidden">
+        <h2>فتح جلسة حضور جديدة</h2>
+        <label>معرّف المادة (Course ID)</label>
+        <input id="courseIdInput" type="text" placeholder="uuid من جدول courses" />
+        <div class="row">
+          <div>
+            <label>نصف القطر (متر)</label>
+            <input id="radiusInput" type="number" value="35" />
+          </div>
+          <div>
+            <label>مدة الصلاحية (دقائق)</label>
+            <input id="durationInput" type="number" value="15" />
+          </div>
+        </div>
+        <button id="createSessionBtn" type="button">توليد جلسة ورمز QR</button>
+        <div id="doctorMsg" class="msg hidden"></div>
+      </div>
+
+      <!-- سجل الحضور -->
+      <div class="card">
+        <div style="display:flex; justify-content:space-between; align-items:center;">
+          <h2 style="margin:0;">سجل الحضور</h2>
+          <button id="refreshRecordsBtn" class="secondary" style="width:auto; margin:0;" type="button">تحديث</button>
+        </div>
+        <table>
+          <thead>
+            <tr>
+              <th>الحالة</th>
+              <th>الجلسة</th>
+              <th>الوقت</th>
+            </tr>
+          </thead>
+          <tbody id="recordsBody"></tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const SUPABASE_URL = "https://mwrggojtgoawtplyrixl.supabase.co";
+    const SUPABASE_PUBLISHABLE_KEY = "sb_publishable_G0_81T1LUMVtxPel3y-HOg_Gpf6C56d";
+    const ALLOWED_DOMAIN = "@ntu.edu.iq";
+
+    const sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY);
+    const el = (id) => document.getElementById(id);
+
+    function isAllowedUniversityEmail(email) {
+      return email.trim().toLowerCase().endsWith(ALLOWED_DOMAIN);
+    }
+
+    function setAuthStatus(text, isError = false) {
+      const box = el("authStatus");
+      box.style.borderColor = isError ? "#ef4444" : "#10b981";
+      box.textContent = text;
+    }
+
+    function showMsg(id, text, isError = false) {
+      const box = el(id);
+      box.classList.remove("hidden");
+      box.style.borderColor = isError ? "#ef4444" : "#10b981";
+      box.textContent = text;
+    }
+
+    function getDeviceHash() {
+      let hash = localStorage.getItem("device_hash");
+      if (!hash) {
+        hash = crypto.randomUUID ? crypto.randomUUID() : String(Date.now()) + Math.random().toString(36).slice(2);
+        localStorage.setItem("device_hash", hash);
+      }
+      return hash;
+    }
+
+    // التبديل بين تبويب الدخول وإنشاء الحساب
+    el("tabLogin").addEventListener("click", () => {
+      el("tabLogin").classList.add("active");
+      el("tabSignup").classList.remove("active");
+      el("loginForm").classList.remove("hidden");
+      el("signupForm").classList.add("hidden");
+    });
+
+    el("tabSignup").addEventListener("click", () => {
+      el("tabSignup").classList.add("active");
+      el("tabLogin").classList.remove("active");
+      el("signupForm").classList.remove("hidden");
+      el("loginForm").classList.add("hidden");
+    });
+
+    async function loadRecords() {
+      const { data, error } = await sb
+        .from("attendance_records")
+        .select("status, session_id, recorded_at")
+        .order("recorded_at", { ascending: false })
+        .limit(30);
+
+      const tbody = el("recordsBody");
+      tbody.innerHTML = "";
+
+      if (error) {
+        tbody.innerHTML = `<tr><td colspan="3">تعذر جلب السجل: ${error.message}</td></tr>`;
+        return;
+      }
+
+      if (!data || data.length === 0) {
+        tbody.innerHTML = `<tr><td colspan="3">لا توجد سجلات بعد</td></tr>`;
+        return;
+      }
+
+      for (const row of data) {
+        const statusLabel = row.status === "present" ? "حاضر" : row.status === "late" ? "متأخر" : row.status;
+        const tr = document.createElement("tr");
+        tr.innerHTML = `
+          <td>${statusLabel}</td>
+          <td style="direction:ltr; font-size:12px;">${row.session_id}</td>
+          <td>${new Date(row.recorded_at).toLocaleString("ar-IQ")}</td>
+        `;
+        tbody.appendChild(tr);
+      }
+    }
+
+    async function initSession() {
+      const { data: { session } } = await sb.auth.getSession();
+      if (!session) {
+        el("authCard").classList.remove("hidden");
+        el("appCard").classList.add("hidden");
+        setAuthStatus("يرجى تسجيل الدخول أو إنشاء حساب طالب جديد بالبريد الجامعي @ntu.edu.iq");
+        return;
+      }
+
+      el("authCard").classList.add("hidden");
+      el("appCard").classList.remove("hidden");
+      setAuthStatus(`متصل: ${session.user.email}`);
+
+      const { data: profile } = await sb
+        .from("profiles")
+        .select("full_name, role")
+        .eq("id", session.user.id)
+        .single();
+
+      const role = profile?.role || "student";
+      el("roleBadge").textContent = role;
+      el("userName").textContent = profile?.full_name || session.user.email;
+
+      el("studentSection").classList.toggle("hidden", role !== "student");
+      el("doctorSection").classList.toggle("hidden", !["doctor", "dean"].includes(role));
+
+      await loadRecords();
+    }
+
+    // تسجيل الدخول
+    el("loginBtn").addEventListener("click", async () => {
+      const email = el("loginEmail").value.trim().toLowerCase();
+      const password = el("loginPassword").value;
+
+      if (!isAllowedUniversityEmail(email)) {
+        setAuthStatus("يُسمح فقط بالدخول عبر البريد الجامعي المنتهي بـ @ntu.edu.iq", true);
+        return;
+      }
+
+      const { error } = await sb.auth.signInWithPassword({ email, password });
+      if (error) {
+        setAuthStatus("فشل الدخول: " + error.message, true);
+        return;
+      }
+      await initSession();
+    });
+
+    // إنشاء حساب طالب جديد
+    el("signupBtn").addEventListener("click", async () => {
+      const fullName = el("signupName").value.trim();
+      const email = el("signupEmail").value.trim().toLowerCase();
+      const password = el("signupPassword").value;
+
+      if (!fullName) {
+        setAuthStatus("يرجى إدخال الاسم الكامل.", true);
+        return;
+      }
+      if (!isAllowedUniversityEmail(email)) {
+        setAuthStatus("مرفوض: يجب استخدام البريد الجامعي المنتهي بـ @ntu.edu.iq فقط.", true);
+        return;
+      }
+      if (password.length < 6) {
+        setAuthStatus("كلمة المرور يجب أن تكون 6 أحرف على الأقل.", true);
+        return;
+      }
+
+      const { data, error } = await sb.auth.signUp({
+        email,
+        password,
+        options: {
+          data: { full_name: fullName, role: "student" }
+        }
+      });
+
+      if (error) {
+        setAuthStatus("فشل إنشاء الحساب: " + error.message, true);
+        return;
+      }
+
+      if (data.session) {
+        setAuthStatus("تم إنشاء الحساب وتسجيل الدخول بنجاح!");
+        await initSession();
+      } else {
+        setAuthStatus("تم إنشاء الحساب بنجاح! تحقق من بريدك الجامعي لتأكيد الحساب ثم سجّل دخول.");
+      }
+    });
+
+    el("logoutBtn").addEventListener("click", async () => {
+      await sb.auth.signOut();
+      await initSession();
+    });
+
+    el("markBtn").addEventListener("click", async () => {
+      const sessionId = el("sessionIdInput").value.trim();
+      const qrToken = el("qrTokenInput").value.trim();
+      if (!sessionId || !qrToken) {
+        showMsg("studentMsg", "أدخل معرّف الجلسة ورمز QR أولاً.", true);
+        return;
+      }
+      if (!navigator.geolocation) {
+        showMsg("studentMsg", "المتصفح لا يدعم تحديد الموقع GPS.", true);
+        return;
+      }
+
+      showMsg("studentMsg", "جاري جلب إحداثيات الموقع...");
+      navigator.geolocation.getCurrentPosition(
+        async (pos) => {
+          const { latitude, longitude } = pos.coords;
+          const { data, error } = await sb.rpc("mark_attendance_rpc", {
+            p_session_id: sessionId,
+            p_qr_token: qrToken,
+            p_lat: latitude,
+            p_lng: longitude,
+            p_device_hash: getDeviceHash()
+          });
+
+          if (error) {
+            showMsg("studentMsg", "خطأ RPC: " + error.message, true);
+            return;
+          }
+          if (!data?.ok) {
+            showMsg("studentMsg", "تعذر تسجيل الحضور:\n" + JSON.stringify(data, null, 2), true);
+            return;
+          }
+          showMsg("studentMsg", `تم تسجيل الحضور بنجاح! المسافة: ${data.distance_meters} م`);
+          await loadRecords();
+        },
+        (err) => showMsg("studentMsg", "فشل تحديد الموقع: " + err.message, true),
+        { enableHighAccuracy: true, timeout: 15000 }
+      );
+    });
+
+    el("createSessionBtn").addEventListener("click", async () => {
+      const courseId = el("courseIdInput").value.trim();
+      const radiusMeters = Number(el("radiusInput").value) || 35;
+      const durationMin = Number(el("durationInput").value) || 15;
+
+      const { data: { user } } = await sb.auth.getUser();
+      if (!user || !courseId) {
+        showMsg("doctorMsg", "تأكد من تسجيل الدخول وإدخال Course ID.", true);
+        return;
+      }
+
+      navigator.geolocation.getCurrentPosition(
+        async (pos) => {
+          const qrToken = crypto.randomUUID ? crypto.randomUUID() : Math.random().toString(36).slice(2, 12);
+          const expiresAt = new Date(Date.now() + durationMin * 60000).toISOString();
+
+          const { data, error } = await sb
+            .from("attendance_sessions")
+            .insert({
+              course_id: courseId,
+              doctor_id: user.id,
+              room_lat: pos.coords.latitude,
+              room_lng: pos.coords.longitude,
+              radius_meters: radiusMeters,
+              qr_token: qrToken,
+              expires_at: expiresAt,
+              is_open: true
+            })
+            .select()
+            .single();
+
+          if (error) {
+            showMsg("doctorMsg", "خطأ إنشاء الجلسة: " + error.message, true);
+            return;
+          }
+          showMsg(
+            "doctorMsg",
+            `تم فتح الجلسة بنجاح:\nSession ID: ${data.id}\nQR Token: ${data.qr_token}\nينتهي في: ${new Date(data.expires_at).toLocaleTimeString("ar-IQ")}`
+          );
+        },
+        (err) => showMsg("doctorMsg", "فشل تحديد موقع القاعة: " + err.message, true),
+        { enableHighAccuracy: true }
+      );
+    });
+
+    el("refreshRecordsBtn").addEventListener("click", loadRecords);
+
+    sb.auth.onAuthStateChange(() => { initSession(); });
+    initSession();
+  </script>
+</body>
+</html>
